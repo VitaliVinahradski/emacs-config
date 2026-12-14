@@ -880,6 +880,13 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
    '(agent-shell-antigravity-make-agent-config
      agent-shell-openai-make-codex-config))
   (agent-shell-antigravity-acp-command '("agy" "acp" "--sandbox"))
+  (agent-shell-antigravity-default-config-options
+   '(("thought_level" . "medium")
+     ("mode" . "auto")))
+  (agent-shell-openai-default-config-options
+   '(("reasoning_effort" . "medium")
+     ("mode" . "auto")))
+  (agent-shell-session-restore-verbosity 'first-last)
   :init
   (defvar my/agent-shell-allow-file
     (expand-file-name "agent-shell-allow.eld" user-emacs-directory)
@@ -1129,7 +1136,182 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
   (advice-add 'agent-shell--prompt-select-session
               :around #'my/agent-shell--handle-extra-directory-choice)
   (advice-add 'agent-shell--list-sessions
-              :filter-args #'my/agent-shell--codex-list-all-sessions))
+              :filter-args #'my/agent-shell--codex-list-all-sessions)
+
+  ;; Antigravity account quota indicator in the agent-shell header (via `agy usage --json`).
+  (defvar my/agent-shell-agy-quota-refresh-interval 120
+    "Minimum seconds between automatic `agy usage' refreshes.")
+  (defvar my/agent-shell--agy-quota-buckets nil
+    "Alist mapping bucket ID to (REMAINING-FRACTION . RESET-EPOCH).")
+  (defvar my/agent-shell--agy-quota-updated-at 0
+    "Timestamp of the last completed `agy usage' fetch.")
+  (defvar my/agent-shell--agy-quota-process nil
+    "Currently running `agy usage' process, if any.")
+
+  (defun my/agent-shell--agy-quota-parse (json-str)
+    "Parse `agy usage --json' JSON-STR into an alist of (ID . (FRAC . RESET-EPOCH))."
+    (require 'parse-time)
+    (let* ((data (json-parse-string json-str :object-type 'alist :array-type 'list))
+           (groups (map-nested-elt data '(command data groups)))
+           (buckets nil))
+      (dolist (group groups)
+        (dolist (b (map-elt group 'buckets))
+          (when-let* ((id (map-elt b 'id))
+                      (frac (map-elt b 'remaining_fraction))
+                      ((numberp frac)))
+            (let* ((reset-str (map-elt b 'reset_time))
+                   (reset-epoch (when (and (stringp reset-str)
+                                           (not (string-empty-p reset-str)))
+                                  (ignore-errors
+                                    (float-time (parse-iso8601-time-string reset-str))))))
+              (push (cons id (cons (float frac) reset-epoch)) buckets)))))
+      (nreverse buckets)))
+
+  (defun my/agent-shell--agy-quota-fmt-reset (secs)
+    "Format SECS countdown as XdYYh, XhYYm, or Xm."
+    (when (and secs (> secs 0))
+      (cond
+       ((>= secs 86400) (format "%dd%02dh" (/ secs 86400) (/ (mod secs 86400) 3600)))
+       ((>= secs 3600)  (format "%dh%02dm" (/ secs 3600) (/ (mod secs 3600) 60)))
+       (t               (format "%dm" (/ secs 60))))))
+
+  (defun my/agent-shell--agy-quota-face (pct)
+    "Return semantic face for remaining quota percentage PCT."
+    (cond
+     ((< pct 20) 'agent-shell-error)
+     ((< pct 50) 'agent-shell-warning)
+     (t 'agent-shell-success)))
+
+  (defun my/agent-shell--agy-quota-fmt-bucket (label entry window-secs)
+    "Format one quota bucket ENTRY with LABEL and WINDOW-SECS.
+Returns (TEXT . PCT) or nil."
+    (when entry
+      (let* ((frac (car entry))
+             (reset-epoch (cdr entry))
+             (pct (round (* frac 100.0)))
+             (reset-secs (when reset-epoch
+                           (max 0 (floor (- reset-epoch (float-time))))))
+             (pct-fmt (if (and (eq agent-shell-header-style 'graphical)
+                               (image-type-available-p 'svg))
+                          "%d%%"
+                        "%d%%%%"))
+             (countdown (when (and reset-secs (> reset-secs 0)
+                                   (< frac (/ (float reset-secs) window-secs)))
+                          (my/agent-shell--agy-quota-fmt-reset reset-secs))))
+        (cons (concat (propertize (concat label " ") 'face 'agent-shell-secondary)
+                      (propertize (format pct-fmt pct)
+                                  'face (my/agent-shell--agy-quota-face pct))
+                      (when countdown
+                        (propertize (concat " " countdown)
+                                    'face 'agent-shell-secondary)))
+              pct))))
+
+  (defun my/agent-shell--agy-quota-fmt-provider (name id-5h id-wk)
+    "Format provider NAME from bucket IDs ID-5H and ID-WK.
+Returns (TEXT . MIN-PCT) or nil."
+    (let* ((e5 (and id-5h (assoc-default id-5h my/agent-shell--agy-quota-buckets)))
+           (ew (and id-wk (assoc-default id-wk my/agent-shell--agy-quota-buckets)))
+           (show-5h (or (null ew) (> (round (* (car ew) 100.0)) 0)))
+           (b5 (when show-5h (my/agent-shell--agy-quota-fmt-bucket "5h" e5 18000)))
+           (bw (my/agent-shell--agy-quota-fmt-bucket "wk" ew 604800))
+           (pcts (delq nil (list (cdr b5) (cdr bw)))))
+      (when (or b5 bw)
+        (cons (concat (propertize name 'face 'agent-shell-secondary)
+                      (when b5 (concat " " (car b5)))
+                      (when bw (concat " " (car bw))))
+              (apply #'min pcts)))))
+
+  (defun my/agent-shell--agy-quota-indicator ()
+    "Return a propertized Antigravity quota string for the header, or nil."
+    (when my/agent-shell--agy-quota-buckets
+      (let* ((groups (delq nil
+                           (list (my/agent-shell--agy-quota-fmt-provider
+                                  "argon" nil "gemini-argon-wtu-weekly")
+                                 (my/agent-shell--agy-quota-fmt-provider
+                                  "gemini" "gemini-5h" "gemini-weekly")
+                                 (my/agent-shell--agy-quota-fmt-provider
+                                  "claude" "3p-5h" "3p-weekly")))))
+        (when groups
+          (let* ((min-pct (apply #'min (mapcar #'cdr groups)))
+                 (overall-face (cond ((< min-pct 20) 'agent-shell-error)
+                                     ((< min-pct 50) 'agent-shell-warning)
+                                     (t 'agent-shell-secondary)))
+                 (text (mapconcat #'car groups
+                                  (propertize " │ " 'face 'agent-shell-secondary))))
+            ;; Set char 0's face so the SVG header picks up warning/error color.
+            (put-text-property 0 1 'face overall-face text)
+            text)))))
+
+  (defun my/agent-shell--agy-quota-refresh-buffers ()
+    "Refresh headers in all live Antigravity `agent-shell' buffers."
+    (dolist (buf (buffer-list))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (when (and (derived-mode-p 'agent-shell-mode)
+                     (eq (map-nested-elt (agent-shell--state) '(:agent-config :identifier))
+                         'antigravity))
+            (agent-shell--update-header-and-mode-line))))))
+
+  (defun my/agent-shell-refresh-agy-quota (&optional force)
+    "Asynchronously refresh Antigravity quota via `agy usage --json'.
+With prefix argument FORCE, bypass the refresh cooldown."
+    (interactive (list t))
+    (when (and (not (process-live-p my/agent-shell--agy-quota-process))
+               (or force
+                   (>= (- (float-time) my/agent-shell--agy-quota-updated-at)
+                       my/agent-shell-agy-quota-refresh-interval)))
+      (let* ((cmd (or (car-safe agent-shell-antigravity-acp-command) "agy"))
+             (out-buf (generate-new-buffer " *agy-usage-out*"))
+             (err-buf (generate-new-buffer " *agy-usage-err*")))
+        (setq my/agent-shell--agy-quota-process
+              (make-process
+               :name "agy-usage"
+               :buffer out-buf
+               :stderr err-buf
+               :command (list cmd "usage" "--json")
+               :connection-type 'pipe
+               :noquery t
+               :sentinel
+               (lambda (proc _event)
+                 (unless (process-live-p proc)
+                   (unwind-protect
+                       (when (and (eq (process-status proc) 'exit)
+                                  (= (process-exit-status proc) 0)
+                                  (buffer-live-p out-buf))
+                         (when-let* ((parsed (ignore-errors
+                                               (my/agent-shell--agy-quota-parse
+                                                (with-current-buffer out-buf
+                                                  (buffer-string))))))
+                           (setq my/agent-shell--agy-quota-buckets parsed
+                                 my/agent-shell--agy-quota-updated-at (float-time))
+                           (my/agent-shell--agy-quota-refresh-buffers)))
+                     (setq my/agent-shell--agy-quota-process nil)
+                     (when (buffer-live-p out-buf) (kill-buffer out-buf))
+                     (when (buffer-live-p err-buf) (kill-buffer err-buf))))))))))
+
+  (defun my/agent-shell--add-agy-quota-to-header (orig-fn state &rest args)
+    "Attach Antigravity quota to header model's :status when unset."
+    (let ((model (apply orig-fn state args)))
+      (when (and (null (map-elt model :status))
+                 (eq (map-nested-elt state '(:agent-config :identifier)) 'antigravity))
+        (when-let* ((quota (my/agent-shell--agy-quota-indicator)))
+          (map-put! model :status quota)))
+      model))
+
+  (defun my/agent-shell--setup-agy-quota ()
+    "Refresh Antigravity quota on shell start and after each turn."
+    (when (eq (map-nested-elt (agent-shell--state) '(:agent-config :identifier))
+              'antigravity)
+      (my/agent-shell-refresh-agy-quota)
+      (agent-shell-subscribe-to
+       :shell-buffer (current-buffer)
+       :event 'idle
+       :on-event (lambda (_event)
+                   (my/agent-shell-refresh-agy-quota)))))
+
+  (advice-add 'agent-shell--make-header-model
+              :around #'my/agent-shell--add-agy-quota-to-header)
+  (add-hook 'agent-shell-mode-hook #'my/agent-shell--setup-agy-quota))
 
 (use-package agent-shell-attention
   :ensure (:host github :repo "ultronozm/agent-shell-attention.el")
