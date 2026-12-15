@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-A personal Emacs configuration built over 15 years, targeting Emacs 30+ with native compilation. The entire config lives in two files: `early-init.el` and `init.el`.
+A personal Emacs configuration built over 15 years, targeting Emacs 30+ with native compilation. Core configuration lives in `early-init.el` and `init.el`, with larger custom modules under `lisp/` (added to `load-path` at the top of `init.el`, e.g. `lisp/my-agent-shell.el`).
 
 ## Architecture
 
@@ -29,7 +29,7 @@ A personal Emacs configuration built over 15 years, targeting Emacs 30+ with nat
 - **`elpaca-wait` sync points**: Used at line 233 (after diminish, before `:diminish` usage) and commented out at line 385 (before org-dependent packages). Adding/removing these affects load order.
 - **Flycheck workaround** (lines 653–674): Local cache pattern to chain `lsp` → `python-ruff` checkers. The `my/flycheck-local-cache` variable + advice on `flycheck-checker-get` is a known workaround for flycheck#1762.
 - **Custom functions** prefixed with `my/`: `my/create-scratch-buffer`, `my/ace-window`, `my/toggle-org-habit-today-only`, `my/org-agenda-wip-count`, `my/org-agenda-add-holidays`.
-- **Platform conditionals**: `exec-path-from-shell` for macOS only; `toolbox-tramp` for Linux only; jinx snap workaround when `EMACS_SNAP_USER_COMMON` is set; `browse-url-chrome-incognito` dispatches differently on darwin vs linux (flatpak).
+- **Platform conditionals**: `exec-path-from-shell` for macOS only; `toolbox-tramp` for Linux only; jinx snap workaround when `EMACS_SNAP_USER_COMMON` is set; `browse-url-chrome-incognito` is set on non-macOS (flatpak) only, leaving macOS on the system default browser.
 
 ## Testing Changes
 
