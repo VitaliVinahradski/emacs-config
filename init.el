@@ -1490,14 +1490,12 @@ With prefix argument FORCE, bypass the refresh cooldown."
          (:map org-agenda-mode-map
                ("h" . org-habit-stats-view-habit-at-point-agenda))))
 
-(defun browse-url-chrome-incognito (url &optional _new-window)
-  "Browse URL in Google Chrome incognito mode."
-  (interactive (browse-url-interactive-arg "URL: "))
-  (if (eq system-type 'darwin)
-      (start-process "chrome" nil "open" "-a" "Google Chrome" "--args" "--incognito" url)
-    (start-process "chrome" nil "flatpak" "run" "com.google.Chrome" "--incognito" url)))
-
-(setq browse-url-browser-function 'browse-url-chrome-incognito)
+(unless (eq system-type 'darwin)
+  (defun browse-url-chrome-incognito (url &optional _new-window)
+    "Browse URL in Google Chrome incognito mode."
+    (interactive (browse-url-interactive-arg "URL: "))
+    (start-process "chrome" nil "flatpak" "run" "com.google.Chrome" "--incognito" url))
+  (setq browse-url-browser-function #'browse-url-chrome-incognito))
 
 
 (use-package which-key
