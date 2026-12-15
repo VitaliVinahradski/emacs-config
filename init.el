@@ -930,6 +930,45 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
   (agent-shell-attention-mode 1))
 
 ;;;; ============================================================
+;;;; Terminal & Shell (Eshell + Eat)
+;;;; ============================================================
+
+(defun my/terminal-face-setup ()
+  "Use strict 1-cell `Iosevka Term' and disable wrapping in terminal buffers.
+Regular `Iosevka' renders symbols like `—', `▸', `●', `↑', `↓' at 2x cell
+width, causing full-width TUI lines to wrap and push header/footer off screen."
+  (setq-local truncate-lines t)
+  (when (and (display-graphic-p)
+             (find-font (font-spec :family "Iosevka Term")))
+    (face-remap-add-relative 'default :family "Iosevka Term")))
+
+(use-package eshell
+  :ensure nil
+  :bind ("C-c e" . eshell)
+  :custom
+  (eshell-history-size 10000)
+  (eshell-hist-ignoredups t)
+  (eshell-scroll-to-bottom-on-input 'this)
+  (eshell-destroy-buffer-when-process-dies t)
+  :hook
+  (eshell-mode . my/terminal-face-setup)
+  (eshell-mode . (lambda ()
+                   ;; Avoid auto-popup swallowing RET in eshell; use TAB for corfu
+                   (setq-local corfu-auto nil)
+                   (keymap-local-set "M-r" #'consult-history))))
+
+(use-package eat
+  :ensure t
+  :bind (("C-c t" . eat)
+         (:map project-prefix-map
+               ("t" . eat-project)))
+  :hook ((eat-mode . my/terminal-face-setup)
+         (eshell-load . eat-eshell-mode)
+         (eshell-load . eat-eshell-visual-command-mode))
+  :custom
+  (eat-kill-buffer-on-exit t))
+
+;;;; ============================================================
 ;;;; Python
 ;;;; ============================================================
 
