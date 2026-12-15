@@ -1343,7 +1343,83 @@ With prefix argument FORCE, bypass the refresh cooldown."
 
   (advice-add 'agent-shell--make-header-model
               :around #'my/agent-shell--add-agy-quota-to-header)
-  (add-hook 'agent-shell-mode-hook #'my/agent-shell--setup-agy-quota))
+  (add-hook 'agent-shell-mode-hook #'my/agent-shell--setup-agy-quota)
+
+  ;; Inline overlay above the live prompt showing queued follow-up prompts.
+  (defvar-local my/agent-shell--queue-overlay nil
+    "Overlay displaying queued prompts above the live `agent-shell' prompt.")
+
+  (defun my/agent-shell--format-queue-overlay (pending)
+    "Return a propertized preview string for PENDING queued prompts."
+    (let* ((win (get-buffer-window (current-buffer) t))
+           (width (if win (window-body-width win) 80))
+           (count (length pending))
+           (help "Queued prompt (M-x agent-shell-prompt-queue-remove to remove, M-RET on empty prompt to steer last)")
+           (lines
+            (seq-map-indexed
+             (lambda (prompt idx)
+               (let* ((tag (if (= count 1)
+                               "queued"
+                             (format "queued %d/%d" (1+ idx) count)))
+                      (max-width (max 20 (- width (length tag) 2)))
+                      (raw-lines (split-string (string-trim (substring-no-properties prompt))
+                                               "\n" t))
+                      (first (or (car raw-lines) ""))
+                      (multi (if (cdr raw-lines) " …" ""))
+                      (preview (truncate-string-to-width
+                                (concat first multi) max-width nil nil "…")))
+                 (propertize
+                  (concat (propertize tag 'face 'agent-shell-warning)
+                          "  "
+                          (propertize preview 'face 'agent-shell-secondary))
+                  'help-echo help)))
+             pending)))
+      (string-join lines "\n")))
+
+  (defun my/agent-shell--update-queue-overlay (&rest _)
+    "Create, update, or remove the inline queued-prompts overlay."
+    (when (derived-mode-p 'agent-shell-mode)
+      (save-restriction
+        (widen)
+        (let ((pending (and (bound-and-true-p agent-shell--state)
+                            (map-elt agent-shell--state :pending-prompts))))
+          (when (overlayp my/agent-shell--queue-overlay)
+            (delete-overlay my/agent-shell--queue-overlay)
+            (setq my/agent-shell--queue-overlay nil))
+          (when pending
+            (let ((text (my/agent-shell--format-queue-overlay pending)))
+              (if (agent-shell--live-input-prompt-p comint-last-prompt)
+                  (let ((ov (make-overlay (car comint-last-prompt)
+                                          (cdr comint-last-prompt)
+                                          nil t nil)))
+                    (overlay-put ov 'priority -10)
+                    (overlay-put ov 'before-string (concat text "\n"))
+                    (setq my/agent-shell--queue-overlay ov))
+                (let ((ov (make-overlay (point-max) (point-max) nil t t)))
+                  (overlay-put ov 'priority -10)
+                  (overlay-put ov 'after-string (concat "\n" text))
+                  (setq my/agent-shell--queue-overlay ov)))))))))
+
+  (defun my/agent-shell--refresh-all-queue-overlays (&rest _)
+    "Refresh queued-prompt overlays in all live `agent-shell' buffers."
+    (dolist (buf (buffer-list))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (when (derived-mode-p 'agent-shell-mode)
+            (my/agent-shell--update-queue-overlay))))))
+
+  (advice-add 'agent-shell--prompt-queue-enqueue
+              :after #'my/agent-shell--update-queue-overlay)
+  (advice-add 'agent-shell--prompt-queue-process-next
+              :after #'my/agent-shell--update-queue-overlay)
+  (advice-add 'agent-shell-busy-submit-reroute-queue-to-steer
+              :after #'my/agent-shell--update-queue-overlay)
+  (advice-add 'agent-shell-prompt-queue-remove
+              :after #'my/agent-shell--refresh-all-queue-overlays)
+  (advice-add 'agent-shell--print-prompt
+              :after #'my/agent-shell--update-queue-overlay)
+  (add-hook 'shell-maker-finish-output-hook
+            #'my/agent-shell--update-queue-overlay))
 
 (use-package agent-shell-attention
   :ensure (:host github :repo "ultronozm/agent-shell-attention.el")
