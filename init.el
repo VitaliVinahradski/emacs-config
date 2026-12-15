@@ -880,6 +880,7 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
   (agent-shell-preferred-agent-config '(preselect . antigravity))
   (agent-shell-agent-configs
    '(agent-shell-antigravity-make-agent-config
+     agent-shell-anthropic-make-claude-code-config
      agent-shell-openai-make-codex-config))
   (agent-shell-antigravity-acp-command '("agy" "acp" "--sandbox"))
   (agent-shell-antigravity-default-config-options
