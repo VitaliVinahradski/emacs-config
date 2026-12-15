@@ -346,7 +346,7 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
 (use-package jinx
   :ensure t
   :diminish "jx"
-  :hook (emacs-startup . global-jinx-mode)
+  :hook (elpaca-after-init . global-jinx-mode)
   :bind (("M-$" . jinx-correct))
   :custom
   (jinx-languages "en_US de_DE ru_RU")
@@ -645,8 +645,7 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
   (org-roam-completion-everywhere t)
   (org-roam-dailies-directory "daily/")
   (org-roam-mode-sections
-   `(orb-section-reference
-     org-roam-backlinks-section
+   '(org-roam-backlinks-section
      org-roam-reflinks-section))
   (org-roam-capture-templates
    '(("d" "default" plain
@@ -714,7 +713,6 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
   :after (citar org-roam)
   :config (citar-org-roam-mode)
   :init
-  (setq citar-notes-source 'orb-citar-source)
   (setq org-roam-db-node-include-function
 		(lambda ()
           (not (member "fc" (org-get-tags)))))
@@ -731,6 +729,7 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
   :after (helm-bibtex org-roam)
   :config
   (require 'org-ref)
+  (add-to-list 'org-roam-mode-sections #'orb-section-reference)
   (org-roam-bibtex-mode)
   )
 
@@ -761,13 +760,14 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
 
 (use-package diff-hl
   :ensure t
-  :hook ((prog-mode . diff-hl-flydiff-mode)
-         (dired-mode . diff-hl-dired-mode)
+  :demand t
+  :hook ((dired-mode . diff-hl-dired-mode)
          (magit-post-refresh . diff-hl-magit-post-refresh))
   :custom
   (diff-hl-draw-borders nil)
   :config
   (global-diff-hl-mode +1)
+  (diff-hl-flydiff-mode +1)
   )
 
 (use-package yaml-mode :ensure t)
@@ -1421,8 +1421,8 @@ With prefix argument FORCE, bypass the refresh cooldown."
 
 (use-package server
   :ensure nil
-  :defer 1
-  :config
+  :defer t
+  :init
   (setq server-socket-dir (expand-file-name "server" user-emacs-directory)))
 
 (repeat-mode 1)
@@ -1484,7 +1484,7 @@ With prefix argument FORCE, bypass the refresh cooldown."
 
 (use-package org-habit-stats
   :ensure t
-  :after org
+  :after (org org-agenda)
   :bind ((:map org-mode-map
                ("C-c h" . org-habit-stats-view-habit-at-point))
          (:map org-agenda-mode-map
