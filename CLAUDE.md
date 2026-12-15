@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-A personal Emacs configuration built over 15 years, targeting Emacs 30+ with native compilation. The entire config lives in two files: `early-init.el` and `init.el`.
+A personal Emacs configuration built over 15 years, targeting Emacs 30+ with native compilation. Core configuration lives in `early-init.el` and `init.el`, with larger custom modules under `lisp/` (added to `load-path` at the top of `init.el`, e.g. `lisp/my-agent-shell.el`).
 
 ## Architecture
 

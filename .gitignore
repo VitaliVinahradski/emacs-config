@@ -5,3 +5,5 @@
 !README.md
 !LICENSE
 !CLAUDE.md
+!lisp/
+!lisp/my-agent-shell.el
