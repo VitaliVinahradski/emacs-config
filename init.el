@@ -1131,6 +1131,20 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
           (plist-put (copy-sequence args) :cwd nil)
         args)))
 
+  (defun my/agent-shell--prompt-dir-on-prefix (orig-fn &optional arg)
+    "Prompt for a working directory when `agent-shell' is called with `C-u'."
+    (if (and (eq this-command 'agent-shell)
+             (equal arg '(4)))
+        (let* ((dir (file-name-as-directory
+                     (expand-file-name
+                      (read-directory-name "Agent shell directory: " nil nil t))))
+               (project-current-directory-override dir)
+               (agent-shell-cwd-function (lambda () dir)))
+          (funcall orig-fn arg))
+      (funcall orig-fn arg)))
+
+  (advice-add 'agent-shell
+              :around #'my/agent-shell--prompt-dir-on-prefix)
   (advice-add 'agent-shell--apply-session-choices
               :filter-return #'my/agent-shell--insert-extra-directory-choices)
   (advice-add 'agent-shell--prompt-select-session
