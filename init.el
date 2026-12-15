@@ -1132,16 +1132,34 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
         args)))
 
   (defun my/agent-shell--prompt-dir-on-prefix (orig-fn &optional arg)
-    "Prompt for a working directory when `agent-shell' is called with `C-u'."
-    (if (and (eq this-command 'agent-shell)
-             (equal arg '(4)))
-        (let* ((dir (file-name-as-directory
-                     (expand-file-name
-                      (read-directory-name "Agent shell directory: " nil nil t))))
-               (project-current-directory-override dir)
-               (agent-shell-cwd-function (lambda () dir)))
-          (funcall orig-fn arg))
-      (funcall orig-fn arg)))
+    "Prompt for a directory on `C-u agent-shell' or when the current CWD is gone."
+    (let* ((prefix-p (and (eq this-command 'agent-shell)
+                          (equal arg '(4))))
+           (check-cwd-p (and (not prefix-p)
+                             (not (equal arg '(16)))
+                             (not (and (null arg)
+                                       (derived-mode-p 'agent-shell-mode
+                                                       'agent-shell-viewport-view-mode
+                                                       'agent-shell-viewport-edit-mode)))))
+           (cwd (when check-cwd-p
+                  (ignore-errors (agent-shell-cwd))))
+           (missing-p (and check-cwd-p
+                           (not (and (stringp cwd) (file-directory-p cwd))))))
+      (if (or prefix-p missing-p)
+          (let* ((default-directory (if (and (stringp default-directory)
+                                             (file-directory-p default-directory))
+                                        default-directory
+                                      (expand-file-name "~/")))
+                 (prompt (if missing-p
+                             "Directory missing; agent shell directory: "
+                           "Agent shell directory: "))
+                 (dir (file-name-as-directory
+                       (expand-file-name
+                        (read-directory-name prompt default-directory nil t))))
+                 (project-current-directory-override dir)
+                 (agent-shell-cwd-function (lambda () dir)))
+            (funcall orig-fn arg))
+        (funcall orig-fn arg))))
 
   (advice-add 'agent-shell
               :around #'my/agent-shell--prompt-dir-on-prefix)
