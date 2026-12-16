@@ -32,7 +32,8 @@
 
 ;; Suppress Emacs 31 warnings for missing lexical-binding cookie in system packages
 (add-to-list 'warning-suppress-types '(files missing-lexbind-cookie))
-(add-to-list 'warning-suppress-log-types '(files missing-lexbind-cookie))
+(with-eval-after-load 'warnings
+  (add-to-list 'warning-suppress-log-types '(files missing-lexbind-cookie)))
 
 ;; macOS: native-comp's libgccjit invokes the gcc driver, whose link step needs
 ;; gcc's runtime archives (libemutls_w.a, libgcc.a, crt*.o). Homebrew tucks those

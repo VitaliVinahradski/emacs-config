@@ -4,7 +4,7 @@
 ;;
 ;; Extracted from init.el to keep the main config manageable:
 ;; - Client-side allowlist workaround for agy acp (#1897, #1966)
-;; - Session picker directory shortcuts, Codex session listing, missing CWD guard
+;; - Session picker directory shortcuts, cross-directory session listing, missing CWD guard
 ;; - Antigravity account quota header indicator (`agy usage --json')
 ;; - Unified inline overlay above the live prompt showing:
 ;;   1. Live Antigravity subagent progress (by tailing brain `transcript.jsonl')
@@ -243,11 +243,15 @@
       choice)
      (t choice))))
 
-;; Codex filters session/list strictly by cwd; omit cwd so all sessions appear.
-(defun my/agent-shell--codex-list-all-sessions (args)
-  "Drop :cwd from `agent-shell--list-sessions' ARGS for Codex."
+;; Codex and Claude filter session/list strictly by cwd; omit cwd so all sessions appear.
+(defvar my/agent-shell-list-all-sessions-agents '(codex claude-code)
+  "Agent identifiers for which `agent-shell--list-sessions' omits :cwd.")
+
+(defun my/agent-shell--list-all-sessions (args)
+  "Drop :cwd from `agent-shell--list-sessions' ARGS for configured agents."
   (let ((state (plist-get args :state)))
-    (if (eq (map-nested-elt state '(:agent-config :identifier)) 'codex)
+    (if (memq (map-nested-elt state '(:agent-config :identifier))
+              my/agent-shell-list-all-sessions-agents)
         (plist-put (copy-sequence args) :cwd nil)
       args)))
 
@@ -288,7 +292,7 @@
 (advice-add 'agent-shell--prompt-select-session
             :around #'my/agent-shell--handle-extra-directory-choice)
 (advice-add 'agent-shell--list-sessions
-            :filter-args #'my/agent-shell--codex-list-all-sessions)
+            :filter-args #'my/agent-shell--list-all-sessions)
 
 ;;;; ============================================================
 ;;;; Antigravity account quota indicator (`agy usage --json')
