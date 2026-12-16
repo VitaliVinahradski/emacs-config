@@ -441,7 +441,7 @@ headings in the buffer bottom-to-top. Otherwise, process heading at point."
 
 (use-package embark-consult
   :ensure t
-  :hook (embark-collect-mode . consult-preview-at-point-mode))
+  :after (embark consult))
 
 (use-package wgrep :ensure t)
 
